@@ -1,0 +1,8 @@
+# Local settings (may hold a GitHub token)
+config.env
+
+# Built IPAs
+output/
+*.ipa
+
+__pycache__/

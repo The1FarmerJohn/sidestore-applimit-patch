@@ -1,0 +1,39 @@
+name: Build patched SideStore
+
+# Manual only — click "Run workflow". Nothing builds automatically.
+on:
+  workflow_dispatch:
+    inputs:
+      gh_repo:
+        description: "Upstream repo (owner/name) to pull the IPA from"
+        default: "SideStore/SideStore"
+      gh_tag:
+        description: "Release tag"
+        default: "nightly"
+      asset_glob:
+        description: "Asset name pattern"
+        default: "*.ipa"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install lief capstone
+      - name: Build patched IPA
+        env:
+          SOURCE: github
+          GH_REPO: ${{ inputs.gh_repo }}
+          GH_TAG: ${{ inputs.gh_tag }}
+          ASSET_GLOB: ${{ inputs.asset_glob }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./build.sh
+      - name: Upload patched IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SideStore-nolimit
+          path: output/*.ipa
