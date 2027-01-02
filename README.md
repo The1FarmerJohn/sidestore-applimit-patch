@@ -26,14 +26,19 @@ cp config.env.example config.env     # edit if you track a non-default IPA
 # -> output/SideStore-nolimit-<timestamp>.ipa
 ```
 
-Nothing runs on a schedule. Run `./build.sh` whenever you want to update:
+The script itself runs on no schedule. Run `./build.sh` whenever you want to update:
 it pulls the current upstream IPA, patches it, and writes a new file to `output/`.
 
 Point it at a different upstream by editing `config.env` (standalone SideStore
 nightly by default; set it to your LiveContainer+SideStore release, or a direct
 URL).
 
-## Run it on GitHub instead (optional)
+## Automatic releases
+`.github/workflows/nightly-release.yml` checks SideStore's nightly every 3 hours.
+When its version has no release here yet, it patches the IPA and publishes it as
+a release named after that version. If the patch fails, nothing is published.
+
+## Run it on GitHub by hand (optional)
 `.github/workflows/build.yml` is **manual only** (`workflow_dispatch`). Open the
 Actions tab, pick "Build patched SideStore", click **Run workflow**, download the
 IPA from the run's artifacts.

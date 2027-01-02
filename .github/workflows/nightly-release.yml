@@ -1,0 +1,83 @@
+name: Release new SideStore nightly
+
+# Checks SideStore's nightly every 3 hours. Patches and releases it only when
+# there is no release here yet for that exact version.
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the nightly's version
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/in.ipa" \
+            https://github.com/SideStore/SideStore/releases/download/nightly/SideStore.ipa
+          version="$(python3 -I scripts/ipa_version.py "$RUNNER_TEMP/in.ipa")"
+          # "+" is awkward in URLs, so tags and file names use "-" instead
+          safe="${version//+/-}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "safe=$safe" >> "$GITHUB_OUTPUT"
+          tags="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+          if grep -Fxq "nightly-$safe" <<< "$tags"; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "Already released: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "New nightly: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.new == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Patch
+        if: steps.check.outputs.new == 'true'
+        env:
+          SAFE: ${{ steps.check.outputs.safe }}
+        run: |
+          pip install lief capstone
+          mkdir -p output
+          # exits non-zero, so nothing is released, if the getter is not found
+          python3 -I scripts/patch_applimit.py "$RUNNER_TEMP/in.ipa" \
+            "output/SideStore-nolimit-$SAFE.ipa"
+
+      - name: Publish release
+        if: steps.check.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.check.outputs.version }}
+          SAFE: ${{ steps.check.outputs.safe }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          SideStore nightly \`$VERSION\` with the 3-active-app limit removed.
+
+          - Standalone SideStore, without LiveContainer.
+          - Unsigned: sideload it as usual, over your existing install.
+          - Built automatically from the [SideStore nightly](https://github.com/SideStore/SideStore/releases/tag/nightly), which is experimental. Not tested on a device.
+          EOF
+          gh release create "nightly-$SAFE" "output/SideStore-nolimit-$SAFE.ipa" \
+            --target "$GITHUB_SHA" --latest \
+            --title "SideStore $VERSION (no app limit)" \
+            --notes-file "$RUNNER_TEMP/notes.md"
